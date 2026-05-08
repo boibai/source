@@ -1,0 +1,45 @@
+1. Docker / Docker Compose 설치 확인
+
+docker --version
+docker compose version
+
+없으면 설치
+
+sudo apt update
+sudo apt install -y docker.io docker-compose-plugin
+sudo systemctl enable docker
+sudo systemctl start docker
+
+2. .env 파일에 비밀번호 설정
+
+OPENSEARCH_INITIAL_ADMIN_PASSWORD=원하는_비밀번호
+
+3. docker-compose.yml 생성
+
+vi docker-compose.yml
+
+========================================================
+version: "1.0"
+
+services:
+  opensearch:
+    image: opensearchproject/opensearch:2.19.1
+    container_name: opensearch
+    restart: always
+    environment:
+      - discovery.type=single-node
+      - plugins.security.disabled=true
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_INITIAL_ADMIN_PASSWORD}
+      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+
+========================================================
+
+5. opensearch 실행
+
+docker compose up -d
+
+6. 실행상태 확인
+
+docker ps

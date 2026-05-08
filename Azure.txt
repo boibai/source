@@ -1,0 +1,233 @@
+========================================================================================
+Azure CLI
+========================================================================================
+
+curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash
+
+========================================================================================
+Azure Container Apps
+========================================================================================
+
+# 로그인
+az login
+az acr login --name wjhjscr
+
+# Docker build cache 삭제
+docker system prune -a -f
+docker builder prune -a -f
+
+# Docker 이미지 build
+docker build -t wjhjscr.azurecr.io/gpu-func:v1 .
+docker build --no-cache -t wjhjscr.azurecr.io/gpu-func:v1 .
+
+# Docker 이미지 push
+docker push wjhjscr.azurecr.io/gpu-func:v1
+
+# Azure Container Registry 확인
+az acr wjhjscr list --name myregistry -o table
+
+# Microsoft.App 리소스 제공자를 현재 구독에 등록
+az provider register -n Microsoft.App --wait
+az provider register -n Microsoft.OperationalInsights --wait
+
+# Azure Container Apps 로그 확인
+az containerapp logs show --name wjhjsca --resource-group WJHJS --follow
+
+axtftcontainerapps--0000001
+
+# Azure Function 확인
+az containerapp show \
+  --name aftft-containerapp \
+  --resource-group westus3 \
+  --query properties.configuration.ingress.fqdn
+
+# Azure Container App 업데이트
+az containerapp update --name wjhjsca --resource-group WJHJS --image wjhjscr.azurecr.io/gpu-func:v1
+
+--set-env-vars MODEL_DIR=google/gemma-3n-E4B-it
+
+# Container 재시작
+az containerapp revision restart --name wjhjsca --resource-group WJHJS --revision wjhjsca--0000007
+
+# ingress 외부 설정
+az containerapp ingress enable \
+  --name wjhjsca \
+  --resource-group WJHJS \
+  --type external \
+  --target-port 80
+
+# ingress 설정 확인
+az axtftcontainerapps show \
+  --name aftft-containerapp \
+  --resource-group aftft \
+  --query properties.configuration.ingress \
+  -o json
+
+# 컨테이너 접속
+az containerapp exec --name wjhjsca --resource-group WJHJS --revision wjhjsca--0000007 --command /bin/bash
+
+# 서버 프로세스 확인
+ps aux | grep vllm
+
+# 실시간 컨테이너 VLLM 로그보기
+tail -f /var/log/vllm.log
+cat /var/log/vllm.log
+
+# huggingface token
+HUGGINGFACE_HUB_TOKEN : 
+
+# 함수 호출
+
+
+curl wjhjsca--0000004.thankfulriver-4ee751ee.westus3.azurecontainerapps.io/api/http_trigger?q=%안녕하세요?
+curl https://aftft-containerapp--0000001.yellowsea-158168be.westus3.azurecontainerapps.io/api/http_trigger?q=%안녕하세요?
+az containerapp show -n <app-name> -g <rg>
+
+
+# 리비전 삭제
+az containerapp revision deactivate \
+  --name wjhjsca \
+  --resource-group WJHJS \
+  --revision wjhjsca--0000001
+
+# 리비전 확인
+az containerapp revision list \
+  --name wjhjsca \
+  --resource-group WJHJS \
+  --output table
+
+az containerapp revision delete \
+  --name aftft-containerapp \
+  --resource-group aftft \
+  --revision aftft-containerapp--mi8pd12
+
+# 컨테이너 registry 아티팩트 스트리밍
+az acr artifact-streaming update --name axtftregistry --repository gpu-func --enable-streaming True
+
+
+az containerapp revision delete \
+  --name aftft-containerapp \
+  --revision aftft-containerapp--0000012 \
+  --resource-group huecalm-rg
+
+
+az containerapp revision list \
+  --name aftft-containerapp \
+  --resource-group aftft \
+  --query "[].{rev:name,active:active,traffic:trafficWeight,image:properties.template.containers[0].image}" \
+  -o table
+
+################################################################################################################
+Azure DevOps
+################################################################################################################
+# Docker
+# Build a Docker image
+# https://docs.microsoft.com/azure/devops/pipelines/languages/docker
+
+trigger:
+- main
+
+resources:
+- repo: self
+
+variables:
+  imageName : hwangjaesick/axtft
+  tag: '$(Build.BuildId)'
+
+stages:
+- stage: Build
+  displayName: Build image
+  jobs:
+  - job: Build
+    displayName: Build
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+    - task: Docker@2
+      displayName: Build (with cache)
+      inputs:
+        command: build
+        containerRegistry: dockerhub-connection
+        repository: hwangjaesick/axtft
+        dockerfile: '$(Build.SourcesDirectory)/Dockerfile'
+        arguments: |
+          --cache-from=hwangjaesick/axtft:latest
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: Push
+      inputs:
+        command: push
+        containerRegistry: dockerhub-connection
+        repository: hwangjaesick/axtft
+        tags: |
+          $(Build.BuildId)
+          latest
+
+################################################################################################################
+Azure Agent SDK
+################################################################################################################
+
+import os
+from dotenv import load_dotenv
+from aiohttp.web import Application, Request, Response, run_app
+
+from microsoft_agents.activity import load_configuration_from_env
+from microsoft_agents.authentication.msal import MsalConnectionManager
+from microsoft_agents.hosting.aiohttp import (
+    CloudAdapter,
+    jwt_authorization_middleware,
+    start_agent_process,
+)
+from microsoft_agents.hosting.core import (
+    AgentApplication,
+    Authorization,
+    AgentAuthConfiguration,
+    MemoryStorage,
+    TurnContext,
+    TurnState,
+)
+
+load_dotenv()
+
+agents_sdk_config = load_configuration_from_env(os.environ)
+print("🔥 RAW ENV =", repr(os.getenv("CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTID")))
+print("🔥 CONFIG =", agents_sdk_config)
+storage = MemoryStorage()
+connection_manager = MsalConnectionManager(**agents_sdk_config)
+
+# JWT 미들웨어가 기대하는 설정 객체
+auth_config = AgentAuthConfiguration(connections=connection_manager)
+
+adapter = CloudAdapter(connection_manager=connection_manager)
+authorization = Authorization(storage, connection_manager, **agents_sdk_config)
+
+agent_app = AgentApplication[TurnState](
+    storage=storage,
+    adapter=adapter,
+    authorization=authorization,
+    **agents_sdk_config,
+)
+
+@agent_app.activity("message")
+async def on_message(context: TurnContext, state: TurnState):
+    text = context.activity.text or ""
+    await context.send_activity(f"받은 메시지: {text}")
+
+async def messages(req: Request) -> Response:
+    return await start_agent_process(req, agent_app, adapter)
+
+# app = Application(middlewares=[jwt_authorization_middleware])
+app = Application()  # jwt_authorization_middleware 일단 제거
+app.router.add_post("/api/messages", messages)
+app.router.add_get("/api/messages", lambda _: Response(text="ok", status=200))
+
+# 여기 3개
+app["agent_configuration"] = auth_config
+app["agent_app"] = agent_app
+app["adapter"] = adapter
+
+if __name__ == "__main__":
+    run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", "3978")))

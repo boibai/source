@@ -1,0 +1,109 @@
+========================================================================================
+WSL ( windows 환경에서 linux로만 지원되는 라이브러리를 사용하기 위함 )
+========================================================================================
+
+1. 제어판 --> 프로그램 -- 프로그램 및 기능 --> windows 기능 켜기/끄기 --> Linux용 Windows 하위 시스템,  가상 머신 플랫폼 체크 --> 다시 시작
+
+2. Windows Powershell을 관리자 권한으로 실행 ( 아래 명령어 순차 실행 )
+
+# wsl2를 사용하도록 설정
+wsl --set-default-version 2
+
+# 설치 가능한 배포버전 확인
+wsl -l -o
+
+# Ubuntu 24.04 버전으로 설치
+wsl --install -d Ubuntu-24.04
+
+# Unix user account 생성
+
+# linux 실행, 나가기 명령어
+wsl (실행)
+exit (나가기)
+
+# 현재 설치된 배포버전 확인
+wsl -l -v
+
+========================================================================================
+Anaconda 설치
+========================================================================================
+cd /home/{Unix account name}
+
+mkdir installers
+
+cd installers
+
+# anaconda 홈페이지에서 linux용 download link 복사한뒤 실행
+wget https://repo.anaconda.com/archive/Anaconda3-2025.12-1-Linux-x86_64.sh ( wget {복사한 링크} )
+
+bash Anaconda3-2025.12-1-Linux-x86_64.sh ( bash {설치된 파일명} )
+
+중간과정에서 나오는 부분은 전부 yes 입력해주면 됨
+
+exit한뒤에 다시 wsl을 실행하면 (base)문구 뜸
+
+========================================================================================
+라이브러리 수동 설치
+========================================================================================
+
+# 인터넷이 되는 환경에서 패키지 다운로드
+pip download --python-version 3.11 --dest C:\{path} --only-binary=:all: {package_name}
+
+# 인터넷이 안되는 폐쇄망에서 패키지 수동설치
+Get-ChildItem -Filter "*.whl" | ForEach-Object { & python -m pip install --no-index --find-links=. $_.FullName }
+
+pip install --no-index --find-links=. fastapi uvicorn numpy
+pip install --no-index --find-links=. *.whl
+
+========================================================================================
+가상환경
+========================================================================================
+1. Anaconda 가상환경
+
+[가상환경 리스트]
+
+conda info --envs
+
+[가상환경 생성]
+
+conda create -n <환경명> python=버전
+
+[가상환경 삭제]
+
+conda remove --name [가상 환경 이름] --all
+
+2. Python 가상환경
+
+python -m venv [virtualEnv] ( py -3.8 -m venv [virtualEnv] )
+
+source activate [virtualEnv]
+
+pip install ipykernel
+
+python -m ipykernel install --user --name [virtualEnv] --display-name "[displayKenrelName]"
+
+========================================================================================
+conda 가상환경 SSL 인증서 적용
+========================================================================================
+win + R > certmgr.msc > 신뢰할 수 있는 루트 인증 기관 > 인증서 > 발급 대상에서 회사명 검색 > 모든작업 > 내보내기 > Base 64로 인코딩
+
+import certifi
+print(certifi.where())
+
+회사 인증서 pem 등록
+
+
+setx REQUESTS_CA_BUNDLE "C:\certs\company.pem"
+setx SSL_CERT_FILE "C:\certs\company.pem"
+
+
+pip config set global.cert C:\certs\company.pem
+
+
+conda config --set ssl_verify C:\certs\company.pem
+
+conda config --show ssl_verify
+
+git config --global http.sslCAInfo "C:/certs/corp-root.pem"
+git config --global http.proxy http://proxy.company.com:8080
+git config --global https.proxy http://proxy.company.com:8080

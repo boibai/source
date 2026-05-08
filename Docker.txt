@@ -1,0 +1,217 @@
+========================================================================================
+Docker 설치
+========================================================================================
+
+1. Windows
+
+https://docs.docker.com/desktop/setup/install/windows-install/
+
+설치시 아래 두 옵션 체크
+
+Use WSL 2 instead of Hyper-V (또는 WSL2 backend 관련 옵션)
+Add shortcut
+
+Docker Desktop 실행 → Settings
+
+(1) General
+Use WSL 2 based engine ON
+
+(2) Resources → WSL Integration
+Enable integration with my default WSL distro ON
+사용하는 distro(예: Ubuntu) 토글 ON
+
+
+Windows PowerShell 실행후 아래명령어 확인
+
+docker version
+docker run hello-world
+
+WSL(Ubuntu)실행 후 아래 명령어 확인
+
+docker version
+docker run hello-world
+
+2. Linux
+
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg lsb-release
+
+sudo mkdir -p /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+  https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io
+
+sudo systemctl enable docker
+sudo systemctl start docker
+
+sudo usermod -aG docker $USER
+newgrp docker
+docker ps
+
+========================================================================================
+Docker 명령어
+========================================================================================
+docker --version
+
+도커 실행
+sudo systemctl status docker
+sudo /etc/init.d/docker start
+
+도커 이미지 빌드
+docker image bulid -t 이미지명[:태그명] Dockerfile경로
+
+도커 이미지 pull
+docker image pull 레파지토리명[:태그명]
+
+실행중인 컨테이너 목록 확인
+docker ps 
+
+전체 컨테이너 목록 확인
+docker ps -a
+
+전체 컨테이너 목록 확인
+docker container ls -a
+
+컨테이너 시작
+docker start 컨테이너ID
+
+컨테이너 접속
+docker attach 컨테이너ID
+
+컨테이너 멈춤
+docker stop 컨테이너ID
+
+컨테이너 생성 및 시작
+docker run 컨테이너ID
+
+컨테이너 생성 및 시작 및 접속
+docker run -it 컨테이너ID
+
+컨테이너 삭제
+docker rm 컨테이너ID
+
+실행되고 있던 컨테이너 접속
+docker exec -it 컨테이너ID /bin/bash
+
+컨테이너 빠져나오기
+exit
+
+yaml파일 배포
+docker compose -f 'SQLAgent/docker-compose.yml' up -d --build 'redis' 
+
+========================================================================================
+Docker run sample
+========================================================================================
+
+docker run --rm -p 9000:9000 \
+-v /home/wjhjs/projects/models:/models \
+-v /home/wjhjs/projects/logs:/data/logs  \
+-e MODEL_NAME=gpt-oss-20b \
+-e ENABLE_IP_WHITELIST=true \
+-e ALLOWED_NETWORKS=1.232.105.71 \
+--name axtft-api axtft-api
+
+--rm : 컨테이너 종료 시 자동 삭제
+p 9000:9000 : 포트 포워딩, 호스트 9000 -> 컨테이너 9000
+-v /home/wjhjs/projects/models:/models : 볼륨 마운트, 호스트 ( /home/wjhjs/projects/models ),  컨테이너 ( /models )
+-e MODEL_NAME=gpt-oss-20b : 환경변수 주입 ( MODEL_NAME = os.getenv("MODEL_NAME") )
+--name axtft-api : 도커 이름
+
+========================================================================================
+Dockerfile sample
+========================================================================================
+
+1. 
+
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app /app/app
+# 로그는 컨테이너 외부로
+ENV LOG_DIR=/data/logs
+RUN mkdir -p /data/logs
+
+ENV PYTHONPATH=/app
+
+EXPOSE 9000
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9000", "--workers", "1", "--loop", "uvloop", "--http", "httptools"]
+
+
+2.
+
+# ===============================================================
+# Stage 1: Azure Functions Host 추출 (Python 3.12 기반)
+# ===============================================================
+FROM mcr.microsoft.com/azure-functions/python:4-python3.12 AS funcbase
+
+# ===============================================================
+# Stage 2: GPU 런타임 + vLLM + Azure Functions (Python 3.12)
+# CUDA 12.4.1 + cuDNN 9 + torch 2.4.1 + vLLM
+# ===============================================================
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    AzureWebJobsScriptRoot=/home/site/wwwroot \
+    AzureFunctionsJobHost__Logging__Console__IsEnabled=true \
+    FUNCTIONS_WORKER_RUNTIME=python \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    ASPNETCORE_URLS=http://+:80
+
+# --- System deps & Python 3.12 ---
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl wget unzip software-properties-common gnupg lsb-release git build-essential \
+    && add-apt-repository ppa:deadsnakes/ppa -y \
+    && apt-get update && apt-get install -y --no-install-recommends \
+      python3.12 python3.12-venv python3-pip \
+    && ln -sf /usr/bin/python3.12 /usr/bin/python3 \
+    && ln -sf /usr/bin/python3 /usr/bin/python \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# --- 최신 pip 설치 ---
+RUN curl -sS https://bootstrap.pypa.io/get-pip.py | python3.12
+
+# --- .NET & Functions Host dependencies ---
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libicu70 libssl3 libkrb5-3 zlib1g libgssapi-krb5-2 libgcc1 && \
+    rm -rf /var/lib/apt/lists/*
+
+# --- uv 설치 ---
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+ENV PATH="/root/.local/bin:${PATH}"
+ENV UV_SYSTEM_PYTHON=1
+
+# --- PyTorch (CUDA 12.4 wheel) ---
+RUN uv pip install torch==2.4.1 torchvision==0.19.1 torchaudio==2.4.1 \
+    --index-url https://download.pytorch.org/whl/cu124
+
+# --- vLLM 및 기타 의존성 ---
+RUN uv pip install vllm --torch-backend=auto
+
+# --- Azure Functions SDK ---
+RUN uv pip install azure-functions
+
+# --- Azure Functions Host 복사 (Stage 1 → Stage 2) ---
+COPY --from=funcbase /azure-functions-host /azure-functions-host
+RUN chmod +x /azure-functions-host/Microsoft.Azure.WebJobs.Script.WebHost
+
+# --- Function App 코드 ---
+WORKDIR /home/site/wwwroot
+COPY . /home/site/wwwroot
+
+# --- HTTP 포트 노출 ---
+EXPOSE 80
+
+# --- Azure Functions Host 실행 ---
+ENTRYPOINT ["/azure-functions-host/Microsoft.Azure.WebJobs.Script.WebHost"]
+
+
